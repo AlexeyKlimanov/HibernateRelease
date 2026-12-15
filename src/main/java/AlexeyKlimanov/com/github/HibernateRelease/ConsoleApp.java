@@ -1,12 +1,14 @@
 package AlexeyKlimanov.com.github.HibernateRelease;
 
 import java.util.Scanner;
+import java.util.function.Predicate;
 
 import AlexeyKlimanov.com.github.HibernateRelease.dao.UserDao;
 import AlexeyKlimanov.com.github.HibernateRelease.entity.User;
 import AlexeyKlimanov.com.github.HibernateRelease.exception.DataAccessException;
+import AlexeyKlimanov.com.github.HibernateRelease.validator.Validator;
 
-public class ConsoleApp {
+public class ConsoleApp{
     private final UserDao userDao;
 
     public ConsoleApp(UserDao userDao){
@@ -31,7 +33,7 @@ public class ConsoleApp {
                     case "0" -> running = false;
                     default -> System.out.println("Неизвестная команда: " + choice);
                 }
-            } catch(DataAccessException e){
+            }catch(DataAccessException e){
                 System.err.println("Ошибка базы данных: " + e.getMessage());
             }
         }
@@ -56,7 +58,7 @@ public class ConsoleApp {
         String name = readNonEmpty(scanner, "Имя: ");
         System.out.print("Почта: ");
         String email = scanner.nextLine().trim();
-        Integer age = readAge(scanner);
+        Integer age = readAgeValue(scanner, "Возраст (можно пропустить — Enter): ");
 
         User saved = userDao.save(
             User.builder()
@@ -98,22 +100,24 @@ public class ConsoleApp {
     private void update(Scanner scanner){
         Long id = readId(scanner);
         userDao.findById(id).ifPresentOrElse(user -> {
-        System.out.println("Оставьте поле пустым, чтобы не менять значение.");
-            System.out.print("Новое имя [" + user.getName() + "]: ");
-            String name = scanner.nextLine().trim();
-            if (!name.isEmpty()) {
-                user.setName(name);
+            System.out.println("Оставьте поле пустым, чтобы не менять значение.");
+            String newName = readValidatedInput(
+                scanner, "Новое имя", user.getName(), Validator::isNameValid,
+                "Имя не может быть пустым, длиннее 50 символов или содержать недопустимые символы."
+            );
+            if (!newName.equals(user.getName())) user.setName(newName);
+
+            String newEmail = readValidatedInput(
+                scanner, "Новая почта", user.getEmail(), Validator::isEmailValid,
+                "Некорректный формат почты."
+            );
+            if (!newEmail.equals(user.getEmail())) user.setEmail(newEmail);
+
+            Integer age = readAgeValue(scanner, "Новый возраст [" + user.getAge() + "]: ");
+            if(age != null){
+                user.setAge(age);
             }
-            System.out.print("Новая почта [" + user.getEmail() + "]: ");
-            String email = scanner.nextLine().trim();
-            if (!email.isEmpty()) {
-                user.setEmail(email);
-            }
-            System.out.print("Новый возраст [" + user.getAge() + "]: ");
-            String ageLine = scanner.nextLine().trim();
-            if (!ageLine.isEmpty()) {
-                user.setAge(readAgeValue(ageLine));
-            }
+
             userDao.update(user);
             System.out.println("Обновлено:");
             userOut(user);
@@ -134,35 +138,47 @@ public class ConsoleApp {
             String line = scanner.nextLine().trim();
             try{
                 return Long.parseLong(line);
-            } catch(NumberFormatException e){
+            }catch(NumberFormatException e){
                 System.err.println("Это не число, попробуйте снова");
             }
         }
     }
 
-    private Integer readAge(Scanner scanner) {
-        while (true) {
-            System.out.print("Возраст (можно пропустить — Enter): ");
-            String line = scanner.nextLine().trim();
-            if (line.isEmpty()) {
+    private String readValidatedInput(Scanner scanner, String prompt, String currentValue, Predicate<String> validator, String errorMessage) {
+        while(true){
+            System.out.print(prompt + " [" + currentValue + "]: ");
+            String input = scanner.nextLine().trim();
+            if(input.isEmpty()) return currentValue;
+
+            if(validator.test(input)){
+                return input;
+            }
+            System.out.println("Ошибка: " + errorMessage);
+            System.out.println("Попробуйте ещё раз.");
+        }
+    }
+
+    private Integer readAgeValue(Scanner scanner, String message) {
+        while(true){
+            System.out.print(message);
+            String ageLine = scanner.nextLine().trim();
+
+            if(ageLine.isEmpty()){
                 return null;
             }
-            try {
-                return Integer.parseInt(line);
-            } catch (NumberFormatException e) {
-                System.out.println("Это не число, попробуйте ещё раз");
+            
+            try{
+                int age = Integer.parseInt(ageLine);
+                if(Validator.isAgeValid(age)){
+                    return age;
+                }
+                System.out.println("Возраст вне диапазона [1, 120], оставлено старое значение");
+            } catch(NumberFormatException e){
+                System.out.println("Возраст не распознан, оставлено старое значение");
             }
         }
     }
 
-    private Integer readAgeValue(String line) {
-        try {
-            return Integer.parseInt(line);
-        } catch (NumberFormatException e) {
-            System.out.println("Возраст не распознан, оставлено старое значение");
-            return null;
-        }
-    }
 
     private String readNonEmpty(Scanner scanner, String prompt) {
         while (true) {
